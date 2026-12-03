@@ -83,6 +83,14 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:1
 .pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700}
 .pill.ok{background:#E7F5E9;color:#1E7A35}.pill.loc{background:#F9EEDA;color:#8A6420}
 h2.sec{font-size:16px;margin:0 0 10px}
+.btn.g{width:100%;margin-top:4px}
+.acct{display:flex;align-items:center;gap:10px;margin-top:4px}
+.acct .who{flex:1;min-width:0;font-size:14px;word-break:break-all}
+.acct .btn{flex:none;padding:8px 16px}
+.banner.login{display:flex;align-items:center;gap:8px;background:var(--tint);color:var(--deep)}
+.banner.login span{flex:1}
+.banner.login .lb{border:0;background:var(--indigo);color:#fff;border-radius:999px;padding:5px 14px;font-size:13px;flex:none}
+.banner.login .x{border:0;background:none;color:var(--gray);font-size:18px;line-height:1;padding:2px 4px;flex:none}
 .hidden{display:none!important}
 </style>
 </head>
@@ -114,6 +122,7 @@ h2.sec{font-size:16px;margin:0 0 10px}
 
   <section id="tab-today">
     <div class="banner hidden" id="preBanner"></div>
+    <div class="banner login hidden" id="loginBanner"><span>登入 Google 帳號，換手機也不會遺失打卡紀錄。</span><button class="lb" id="bannerLogin">登入</button><button class="x" id="bannerClose" aria-label="不再顯示">×</button></div>
     <div class="card">
       <div class="datebar">
         <button class="nav" id="prev" aria-label="前一天">‹</button>
@@ -172,6 +181,12 @@ h2.sec{font-size:16px;margin:0 0 10px}
       <h2 class="sec">紀錄儲存</h2>
       <div id="syncState"></div>
       <p class="hint" id="syncHint"></p>
+      <div id="acct" class="hidden">
+        <div id="acctIn" class="acct hidden"><div class="who" id="acctWho"></div><button class="btn" id="logoutBtn">登出</button></div>
+        <button class="btn g" id="loginBtn"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>用 Google 帳號登入</button>
+        <p class="hint" id="acctNote">登入只用來保存你自己的讀經紀錄（會記下你的 Google 帳號名稱與 Email），換手機或換瀏覽器也找得回來。</p>
+        <div class="msg" id="acctMsg"></div>
+      </div>
     </div>
     <div class="card">
       <h2 class="sec">備份與還原</h2>
@@ -202,10 +217,53 @@ const NOTES = {"0101":"新年第一天","0103":"開工主日","0328":"復活節"
 const LS = "honanne-bible-2027";
 const B = DATA.books;
 
+// ---------- embedded in a same-origin iframe (e.g. the WordPress page) ----------
+// Grow the iframe to the content height so the page has a single scrollbar.
+let FRAME = null; try { FRAME = window.frameElement; } catch(e) {}
+function toTop(){
+  if (!FRAME){ window.scrollTo(0,0); return; }
+  try { const r = FRAME.getBoundingClientRect(); if (r.top < 0) parent.scrollTo(0, parent.scrollY + r.top - 100); } catch(e) {}
+}
+if (FRAME){
+  try {
+    const wrap = document.querySelector(".wrap");
+    const fit = () => { FRAME.style.height = Math.ceil(wrap.getBoundingClientRect().height) + "px"; };
+    document.documentElement.style.overflow = "hidden";
+    FRAME.setAttribute("scrolling", "no");
+    new MutationObserver(fit).observe(wrap, {subtree:true, childList:true, attributes:true, characterData:true});
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(wrap);
+    window.addEventListener("load", fit);
+    window.addEventListener("resize", fit);
+    document.getElementById("cardImg").addEventListener("load", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    fit();
+  } catch(e) {}
+}
+
+// ---------- Google login (Firebase) ----------
+// Paste the firebaseConfig object from Firebase Console → Project settings → Your apps → Web app.
+// Leave it null to run without login (records stay in this browser only).
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyD_kJxfdyiCBEH2bSmiM9-jo8_31S4dnOI",
+  authDomain: "honanne.firebaseapp.com",
+  projectId: "honanne",
+  storageBucket: "honanne.firebasestorage.app",
+  messagingSenderId: "565767455704",
+  appId: "1:565767455704:web:a7f0931782f69c8a7668ad"
+};
+const FIREBASE_SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
+
 // ---------- state ----------
-let state = {lang:"zh", checks:{}, verses:{}, updated:0};
+// checks:  { "2027-01-01": time it was checked }
+// removed: { "2027-01-01": time the check was undone }  (so an undo also syncs to other devices)
+// verses:  { "2027-01-01": {sel:[...], t: time it was last changed} }
+// owner:   uid of the Google account these records belong to (null = not signed in yet)
+const EMPTY = () => ({checks:{}, removed:{}, verses:{}, updated:0});
+let state = Object.assign({lang:"zh", owner:null}, EMPTY());
 try { const s = JSON.parse(localStorage.getItem(LS) || "null"); if (s && typeof s === "object") state = Object.assign(state, s); } catch(e) {}
-let dbDoc = null, dbOK = false, writing = false, pendingWrite = false;
+["checks","removed","verses"].forEach(f => { if (!state[f] || typeof state[f] !== "object") state[f] = {}; });
+let cloud = null;  // {name, sync(mergeFn) -> merged}; set after Google login (or by the Claude db)
+let syncing = false, syncAgain = false, syncTimer = null, syncErr = "";
 
 function key(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function idx(d){ return Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate()) - START)/DAY); }
@@ -213,19 +271,51 @@ function fromIdx(i){ return new Date(2027,0,1+i); }
 function today0(){ const n=new Date(); return new Date(n.getFullYear(),n.getMonth(),n.getDate()); }
 function reading(i){ return DATA.plan[i] || []; }
 
+// ---------- saving & sync ----------
+function records(){ return {lang:state.lang, checks:state.checks, removed:state.removed, verses:state.verses, updated:state.updated}; }
+// Merge two copies of the records. For each day the latest action wins (check vs. undo, verse picks).
+function mergeState(a, b){
+  a = a || {}; b = b || {};
+  const out = {lang: a.lang || b.lang || "zh", checks:{}, removed:{}, verses:{}, updated: Math.max(a.updated||0, b.updated||0)};
+  if (b.lang && (b.updated||0) > (a.updated||0)) out.lang = b.lang;
+  const ac = a.checks||{}, bc = b.checks||{}, ar = a.removed||{}, br = b.removed||{};
+  new Set([...Object.keys(ac), ...Object.keys(bc), ...Object.keys(ar), ...Object.keys(br)]).forEach(k => {
+    const rm = Math.max(+ar[k]||0, +br[k]||0);
+    const cs = [+ac[k]||0, +bc[k]||0].filter(t => t > rm);
+    if (cs.length) out.checks[k] = Math.min(...cs); else if (rm) out.removed[k] = rm;
+  });
+  const av = a.verses||{}, bv = b.verses||{};
+  new Set([...Object.keys(av), ...Object.keys(bv)]).forEach(k => {
+    const x = av[k], y = bv[k];
+    const w = !x ? y : !y ? x : ((+y.t||0) > (+x.t||0) ? y : x);
+    if (w && Array.isArray(w.sel)) out.verses[k] = {sel: w.sel.slice(0,4), t: +w.t||0};
+  });
+  return out;
+}
+function saveLocal(){ try { localStorage.setItem(LS, JSON.stringify(state)); } catch(e) {} }
 function save(){
   state.updated = Date.now();
-  try { localStorage.setItem(LS, JSON.stringify(state)); } catch(e) {}
-  if (dbOK) queueWrite();
+  saveLocal();
+  if (cloud){ clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 800); }
 }
-async function queueWrite(){
-  if (writing){ pendingWrite = true; return; }
-  writing = true;
-  try { await dbDoc.set(JSON.parse(JSON.stringify(state))); }
-  catch(e){ if (e && e.code === "invalid_argument") { dbOK = false; renderSync(); } }
-  writing = false;
-  if (pendingWrite){ pendingWrite = false; queueWrite(); }
+async function syncNow(){
+  clearTimeout(syncTimer);
+  if (!cloud) return;
+  if (syncing){ syncAgain = true; return; }
+  syncing = true;
+  const before = JSON.stringify(records()), backend = cloud;
+  try {
+    const merged = await backend.sync(remote => mergeState(records(), remote));
+    // merge again: keeps anything changed on this device while the sync was running
+    if (merged && cloud === backend) Object.assign(state, mergeState(records(), merged));
+    saveLocal(); syncErr = "";
+  } catch(e){ syncErr = "暫時無法同步，連上網路後會自動再試。"; console.warn("sync failed", e); }
+  syncing = false;
+  if (JSON.stringify(records()) !== before) renderAll(); else renderSync();
+  if (syncAgain){ syncAgain = false; syncNow(); }
 }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncNow(); });
+window.addEventListener("online", () => syncNow());
 
 // ---------- labels ----------
 function label(list, en){
@@ -321,7 +411,7 @@ function renderToday(){
       if (i > ti && t >= START) continue;
       if (isReadingDay(i) && !state.checks[key(fromIdx(i))]){
         const bt = document.createElement("button"); const dd = fromIdx(i);
-        bt.textContent = (dd.getMonth()+1)+"/"+dd.getDate()+" "+label(reading(i)); bt.onclick = () => { cur = i; renderToday(); window.scrollTo(0,0); };
+        bt.textContent = (dd.getMonth()+1)+"/"+dd.getDate()+" "+label(reading(i)); bt.onclick = () => { cur = i; renderToday(); toTop(); };
         miss.appendChild(bt);
       }
     }
@@ -364,7 +454,7 @@ function toggleVerse(id, el){
   selected.sort((x,y)=>{ const a=x.split(":").map(Number), b=y.split(":").map(Number); return a[0]-b[0]||a[1]-b[1]||a[2]-b[2]; });
   document.querySelectorAll("#passage .v").forEach(s => s.classList.toggle("sel", selected.includes(s.dataset.id)));
   const k = key(fromIdx(cur));
-  if (selected.length) state.verses[k] = {sel: selected.slice()}; else delete state.verses[k];
+  state.verses[k] = {sel: selected.slice(), t: Date.now()};
   save(); renderVerse();
 }
 function cleanZh(t){ return t.replace(/^[「『]+/,"").replace(/[」』]+$/,"").replace(/[；，：、]+$/,""); }
@@ -529,16 +619,111 @@ function renderSet(){
 }
 function renderSync(){
   const el = document.getElementById("syncState"), hint = document.getElementById("syncHint");
-  if (dbOK){ el.innerHTML = '<span class="pill ok">雲端同步中</span>'; hint.textContent = "打卡與金句會存到你的帳號，換裝置登入後也看得到。"; }
-  else { el.innerHTML = '<span class="pill loc">存在這台裝置</span>'; hint.textContent = "紀錄存在這個瀏覽器裡。清除瀏覽器資料或換手機前，請先到下方複製備份碼。"; }
+  if (cloud && cloud.name === "google"){ el.innerHTML = '<span class="pill ok">已登入，雲端同步中</span>'; hint.textContent = "打卡與金句會存到你的 Google 帳號。換手機或換瀏覽器，用同一個帳號登入就看得到。"; }
+  else if (cloud){ el.innerHTML = '<span class="pill ok">雲端同步中</span>'; hint.textContent = "打卡與金句會存到你的帳號，換裝置登入後也看得到。"; }
+  else { el.innerHTML = '<span class="pill loc">存在這台裝置</span>'; hint.textContent = FIREBASE_CONFIG ? "紀錄目前只存在這個瀏覽器裡。登入 Google 帳號後，換手機也不會遺失。" : "紀錄存在這個瀏覽器裡。清除瀏覽器資料或換手機前，請先到下方複製備份碼。"; }
+  if (syncErr) hint.textContent = syncErr;
+  const acct = document.getElementById("acct");
+  acct.classList.toggle("hidden", !FIREBASE_CONFIG);
+  if (FIREBASE_CONFIG){
+    document.getElementById("acctIn").classList.toggle("hidden", !gUser);
+    document.getElementById("loginBtn").classList.toggle("hidden", !!gUser);
+    document.getElementById("acctNote").classList.toggle("hidden", !!gUser);
+    if (gUser) document.getElementById("acctWho").textContent = (gUser.displayName || "") + (gUser.email ? "（" + gUser.email + "）" : "");
+  }
+  renderLoginBanner();
 }
+function renderAll(){
+  renderHero();
+  const on = document.querySelector(".tabs button.on"), t = on ? on.dataset.tab : "today";
+  if (t === "today") renderToday(); if (t === "cal") renderCal();
+  renderSync();
+}
+
+// ---------- Google login ----------
+let fb = null, gUser = null, fbLoading = false;
+const NOLOGIN = LS + "-hide-login";
+function inAppBrowser(){
+  const ua = navigator.userAgent || "";
+  return /\bLine\//i.test(ua) ? "line" : /FBAN|FBAV|FB_IAB|Instagram|Messenger|MicroMessenger/i.test(ua) ? "other" : "";
+}
+function topWindow(){ try { if (FRAME && parent.location.href) return parent; } catch(e) {} return window; }
+function renderLoginBanner(){
+  let hide = true;
+  try { hide = !FIREBASE_CONFIG || !!gUser || !fb || localStorage.getItem(NOLOGIN) === "1"; } catch(e) { hide = !FIREBASE_CONFIG || !!gUser || !fb; }
+  document.getElementById("loginBanner").classList.toggle("hidden", hide);
+}
+function acctMsg(t){ document.getElementById("acctMsg").textContent = t; }
+async function loadFirebase(){
+  if (!FIREBASE_CONFIG || fb || fbLoading) return;
+  fbLoading = true;
+  try {
+    const [appM, authM, fsM] = await Promise.all([
+      import(FIREBASE_SDK + "firebase-app.js"), import(FIREBASE_SDK + "firebase-auth.js"), import(FIREBASE_SDK + "firebase-firestore.js")]);
+    const app = appM.initializeApp(FIREBASE_CONFIG);
+    fb = {authM, fsM, auth: authM.getAuth(app), db: fsM.getFirestore(app)};
+    authM.onAuthStateChanged(fb.auth, onUser);
+  } catch(e){ console.warn("Firebase failed to load", e); acctMsg("登入功能暫時無法使用，紀錄仍會存在這台裝置。"); }
+  fbLoading = false;
+  renderSync();
+}
+function googleBackend(uid){
+  const {fsM, db} = fb, ref = fsM.doc(db, "users", uid);
+  return {name: "google", sync: mergeFn => fsM.runTransaction(db, async tx => {
+    const snap = await tx.get(ref);
+    const merged = mergeFn(snap.exists() ? snap.data() : null);
+    tx.set(ref, merged);
+    return merged;
+  })};
+}
+async function onUser(u){
+  gUser = u;
+  if (!u){ if (cloud && cloud.name === "google") cloud = null; renderSync(); return; }
+  if (state.owner && state.owner !== u.uid) Object.assign(state, EMPTY()); // this device's records belong to another account
+  state.owner = u.uid; saveLocal();
+  cloud = googleBackend(u.uid);
+  acctMsg("");
+  renderSync();
+  await syncNow();
+}
+function signIn(){
+  const app = inAppBrowser();
+  if (app === "line"){
+    acctMsg("LINE 裡無法用 Google 登入，正在改用手機的瀏覽器開啟…");
+    try { const w = topWindow(), u = new URL(w.location.href); u.searchParams.set("openExternalBrowser", "1"); w.location.href = u.toString(); } catch(e) {}
+    return;
+  }
+  if (app){ acctMsg("這個 App 內建的瀏覽器無法用 Google 登入。請點右上角「⋯」，選「用瀏覽器開啟」後再登入。"); return; }
+  if (!fb){ acctMsg("登入元件載入中，請稍候再試一次。"); loadFirebase(); return; }
+  acctMsg("");
+  // must be called directly in the click handler, or the popup gets blocked
+  fb.authM.signInWithPopup(fb.auth, new fb.authM.GoogleAuthProvider()).catch(e => {
+    const c = e && e.code || "";
+    if (c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request") return;
+    if (c === "auth/popup-blocked") acctMsg("登入視窗被瀏覽器擋住了，請允許此網站開啟彈出式視窗後再試。");
+    else acctMsg("登入失敗，請稍後再試（" + (c || e.message || e) + "）。");
+  });
+}
+async function signOut(){
+  if (!fb || !gUser) return;
+  if (!confirm("登出後，這台裝置上的打卡紀錄會清除；雲端上的紀錄會保留，下次登入就會回來。確定要登出嗎？")) return;
+  await syncNow();
+  cloud = null;
+  try { await fb.authM.signOut(fb.auth); } catch(e) {}
+  Object.assign(state, EMPTY(), {owner: null}); saveLocal();
+  acctMsg("已登出。"); renderAll();
+}
+document.getElementById("loginBtn").onclick = signIn;
+document.getElementById("bannerLogin").onclick = () => { switchTab("set"); signIn(); };
+document.getElementById("logoutBtn").onclick = signOut;
+document.getElementById("bannerClose").onclick = () => { try { localStorage.setItem(NOLOGIN, "1"); } catch(e) {} renderLoginBanner(); };
 
 // ---------- events ----------
 function switchTab(t){
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab===t));
   ["today","cal","set"].forEach(n => document.getElementById("tab-"+n).classList.toggle("hidden", n!==t));
   if (t==="today") renderToday(); if (t==="cal") renderCal(); if (t==="set") renderSet();
-  window.scrollTo(0,0);
+  toTop();
 }
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 document.getElementById("prev").onclick = () => { if (cur>0){ cur--; renderToday(); } };
@@ -547,9 +732,9 @@ document.getElementById("toToday").onclick = () => { const i = idx(today0()); if
 document.getElementById("checkBtn").onclick = () => {
   const k = key(fromIdx(cur));
   if (state.checks[k]) return;
-  state.checks[k] = Date.now(); save(); renderToday(); renderHero();
+  state.checks[k] = Date.now(); delete state.removed[k]; save(); renderToday(); renderHero();
 };
-document.getElementById("undoBtn").onclick = () => { delete state.checks[key(fromIdx(cur))]; save(); renderToday(); renderHero(); };
+document.getElementById("undoBtn").onclick = () => { const k = key(fromIdx(cur)); delete state.checks[k]; state.removed[k] = Date.now(); save(); renderToday(); renderHero(); };
 document.getElementById("mPrev").onclick = () => { if (calMonth>0){ calMonth--; renderCal(); } };
 document.getElementById("mNext").onclick = () => { if (calMonth<11){ calMonth++; renderCal(); } };
 document.querySelectorAll("#langs button").forEach(b => b.onclick = () => { state.lang = b.dataset.lang; save(); renderToday(); });
@@ -587,7 +772,7 @@ document.getElementById("dlBtn").onclick = async () => {
 };
 const bMsg = document.getElementById("backupMsg");
 document.getElementById("exportBtn").onclick = async () => {
-  const code = btoa(unescape(encodeURIComponent(JSON.stringify({lang:state.lang, checks:state.checks, verses:state.verses}))));
+  const code = btoa(unescape(encodeURIComponent(JSON.stringify({lang:state.lang, checks:state.checks, removed:state.removed, verses:state.verses}))));
   document.getElementById("backup").value = code;
   try { await navigator.clipboard.writeText(code); bMsg.textContent = "備份碼已複製，請貼到記事本或傳給自己保存。"; }
   catch(e){ bMsg.textContent = "請全選上方的備份碼自行複製保存。"; }
@@ -596,39 +781,36 @@ document.getElementById("importBtn").onclick = () => {
   try {
     const o = JSON.parse(decodeURIComponent(escape(atob(document.getElementById("backup").value.trim()))));
     if (!o || typeof o.checks !== "object") throw 0;
-    state.checks = Object.assign({}, state.checks, o.checks);
-    state.verses = Object.assign({}, state.verses, o.verses || {});
+    Object.assign(state, mergeState(records(), {checks:o.checks, removed:o.removed || {}, verses:o.verses || {}}));
     if (o.lang) state.lang = o.lang;
-    save(); renderHero(); renderSet(); bMsg.textContent = "已還原，共 " + Object.keys(state.checks).length + " 天打卡紀錄。";
+    save(); renderAll(); bMsg.textContent = "已還原，共 " + Object.keys(state.checks).length + " 天打卡紀錄。";
   } catch(e){ bMsg.textContent = "備份碼格式不正確，請確認是否完整貼上。"; }
 };
 
 if (!IN_CLAUDE && navigator.canShare) document.getElementById("dlBtn").textContent = "分享／儲存圖卡";
-// ---------- capabilities ----------
+// ---------- capabilities (when opened as a Claude artifact) ----------
 (async () => {
-  if (!window.claude || !window.claude.use) return;
+  if (!IN_CLAUDE) return;
   try { downloads = await window.claude.use("downloads"); } catch(e) {}
-  if (!downloads && IN_CLAUDE) document.getElementById("dlBtn").textContent = "長按圖卡儲存";
+  if (!downloads) document.getElementById("dlBtn").textContent = "長按圖卡儲存";
   try {
     const [db, user] = await Promise.all([window.claude.use("db"), window.claude.use("user")]);
     if (!db || !user) return;
     const id = await user.id(); if (!id) return;
-    dbDoc = db.doc("data/users/" + id + "/progress");
-    const snap = await Promise.race([dbDoc.get(), new Promise((_,rej)=>setTimeout(()=>rej({code:"timeout"}),10000))]);
-    if (snap.exists){
-      const r = snap.data() || {};
-      state.checks = Object.assign({}, r.checks || {}, state.checks);
-      state.verses = Object.assign({}, r.verses || {}, state.verses);
-      if (r.lang && (r.updated||0) > (state.updated||0)) state.lang = r.lang;
-    }
-    dbOK = true;
-    try { localStorage.setItem(LS, JSON.stringify(state)); } catch(e) {}
-    if (Object.keys(state.checks).length || Object.keys(state.verses).length) await queueWrite();
-    renderHero(); renderToday(); renderSync();
-  } catch(e){ dbOK = false; renderSync(); }
+    const doc = db.doc("data/users/" + id + "/progress");
+    const timeout = () => new Promise((_,rej) => setTimeout(() => rej({code:"timeout"}), 10000));
+    cloud = {name: "claude", sync: async mergeFn => {
+      const snap = await Promise.race([doc.get(), timeout()]);
+      const merged = mergeFn(snap.exists ? snap.data() : null);
+      await doc.set(JSON.parse(JSON.stringify(merged)));
+      return merged;
+    }};
+    await syncNow();
+  } catch(e){ cloud = null; renderSync(); }
 })();
 
 renderHero(); renderToday();
+if (FIREBASE_CONFIG && !IN_CLAUDE) loadFirebase();
 })();
 </script>
 </body>
