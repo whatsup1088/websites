@@ -541,43 +541,41 @@ function wrapLines(ctx, text, maxW){
   if (line) lines.push(line);
   return lines;
 }
-function drawHouse(ctx, x, y, w){
-  const roofH = w*0.42, gap = w*0.0106, bh = w*0.068, rows = 9, cols = 6;
-  const bw = (w - gap*(cols-1)) / cols;
-  const half = (w - (cols-1)*bw - cols*gap) / 2;
-  ctx.fillStyle = "#B8934A";
-  ctx.beginPath(); ctx.moveTo(x + w/2, y); ctx.lineTo(x + w, y + roofH); ctx.lineTo(x, y + roofH); ctx.closePath(); ctx.fill();
-  const wy = y + roofH + gap*1.6;
-  ctx.fillStyle = "#4B3FE8";
-  for (let r = 0; r < rows; r++){
-    const ry = wy + r*(bh + gap);
-    if (r % 2 === 0){
-      for (let c = 0; c < cols; c++) ctx.fillRect(x + c*(bw + gap), ry, bw, bh);
-    } else {
-      ctx.fillRect(x, ry, half, bh);
-      for (let c = 0; c < cols-1; c++) ctx.fillRect(x + half + gap + c*(bw + gap), ry, bw, bh);
-      ctx.fillRect(x + w - half, ry, half, bh);
-    }
-  }
-  const wallH = rows*(bh + gap) - gap, cx = x + w/2;
-  ctx.fillStyle = "#FFFFFF";
-  ctx.fillRect(cx - w*0.0165, wy + wallH*0.25, w*0.033, wallH*0.235);
-  ctx.fillRect(cx - w*0.059, wy + wallH*0.32, w*0.118, w*0.033);
+// The hero's house-and-cross picture, with the same soft elliptical fade as in the hero (CSS mask).
+async function drawPicture(ctx, x, y, w){
+  const img = document.querySelector("header.hero .house");
+  if (!img) return;
+  try { if (!img.complete) await img.decode(); } catch(e) { return; }
+  const h = Math.round(w * img.naturalHeight / img.naturalWidth);
+  const off = document.createElement("canvas"); off.width = w; off.height = h;
+  const o = off.getContext("2d");
+  o.imageSmoothingQuality = "high";
+  o.drawImage(img, 0, 0, w, h);
+  // ellipse 72% × 68% at 62% 38%: opaque to half the radius, fading out to the edge
+  const cx = w*0.62, cy = h*0.38, rx = w*0.72, ry = h*0.68;
+  o.globalCompositeOperation = "destination-in";
+  o.translate(cx, cy); o.scale(1, ry/rx);
+  const g = o.createRadialGradient(0, 0, 0, 0, 0, rx);
+  g.addColorStop(0.5, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
+  o.fillStyle = g; o.fillRect(-cx, -cy*rx/ry, w, h*rx/ry);
+  ctx.drawImage(off, x, y);
 }
 async function drawCard(info, d){
   const W = 1080, H = 1350, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const ctx = cv.getContext("2d");
   const serif = '"Noto Serif TC", "PMingLiU", serif', sans = '"Noto Sans TC", "Microsoft JhengHei", sans-serif';
   try { await Promise.race([Promise.all([document.fonts.load("700 60px \"Noto Serif TC\"", info.text+"「」"), document.fonts.load("700 50px \"Noto Serif\""), document.fonts.load("400 40px \"Noto Serif\""), document.fonts.load("700 30px \"Noto Sans TC\"", "宏恩基督長老教會一年讀經天磚成家"+info.ref)]), new Promise(r=>setTimeout(r,2500))]); } catch(e) {}
-  ctx.fillStyle = "#0F0F1A"; ctx.fillRect(0,0,W,H);
-  // house motif: roof as wide as the wall, staggered bricks with straight left/right edges
-  drawHouse(ctx, 800, 76, 190);
-  ctx.fillStyle = "#B8934A"; ctx.font = "700 30px "+sans; ctx.textBaseline = "top";
+  // same warm ivory wall as the hero block, with the house-and-cross picture top right
+  const bg = ctx.createLinearGradient(0, 0, W, H*0.75);
+  bg.addColorStop(0, "#F8F1EA"); bg.addColorStop(0.5, "#F0E3D8"); bg.addColorStop(1, "#E7D4C5");
+  ctx.fillStyle = bg; ctx.fillRect(0,0,W,H);
+  await drawPicture(ctx, W - 470, 0, 470);
+  ctx.fillStyle = "#9E3B26"; ctx.font = "700 30px "+sans; ctx.textBaseline = "top";
   ctx.fillText(state.lang==="en" ? "GOLDEN VERSE OF THE DAY" : "今日金句", 90, 110);
-  ctx.fillStyle = "#8B83F0"; ctx.font = "500 28px "+sans;
+  ctx.fillStyle = "#8A6F5F"; ctx.font = "500 28px "+sans;
   ctx.fillText("2027 年 "+(d.getMonth()+1)+" 月 "+d.getDate()+" 日", 90, 158);
   // verse
-  const L = state.lang, maxW = 900, top = 330, bottom = 1090;
+  const L = state.lang, maxW = 900, top = 400, bottom = 1100;
   const zhText = "「" + cleanZh(info.text) + "」";
   const enText = "\u201C" + cleanEn(info.en) + "\u201D";
   const enSerif = '"Noto Serif", Georgia, serif';
@@ -592,18 +590,18 @@ async function drawCard(info, d){
     size -= 3;
   }
   let y = top + Math.max(0, (bottom - top - total) / 2);
-  ctx.fillStyle = "#FFFFFF"; ctx.font = "700 "+zs+"px "+serif;
+  ctx.fillStyle = "#3A2117"; ctx.font = "700 "+zs+"px "+serif;
   zl.forEach(l => { ctx.fillText(l, 90, y); y += zs*1.65; });
   if (zl.length && el.length) y += 36;
-  ctx.fillStyle = L==="both" ? "#C9C5F7" : "#FFFFFF"; ctx.font = (L==="en"?"700 ":"400 ")+es+"px "+enSerif;
+  ctx.fillStyle = L==="both" ? "#6E5446" : "#3A2117"; ctx.font = (L==="en"?"700 ":"400 ")+es+"px "+enSerif;
   el.forEach(l => { ctx.fillText(l, 90, y); y += es*1.5; });
-  ctx.fillStyle = "#B8934A"; ctx.font = "700 38px "+sans;
+  ctx.fillStyle = "#9E3B26"; ctx.font = "700 38px "+sans;
   const refTxt = L==="en" ? info.refEn : L==="both" ? info.ref+"｜"+info.refEn : info.ref;
   ctx.fillText("—— " + refTxt, 90, y + 26);
   // footer
-  ctx.fillStyle = "#2A2850"; ctx.fillRect(90, 1150, 900, 2);
-  ctx.fillStyle = "#FFFFFF"; ctx.font = "700 34px "+sans; ctx.fillText("HOME BUILT ON THE WORD", 90, 1180);
-  ctx.fillStyle = "#C9C5F7"; ctx.font = "500 28px "+sans; ctx.fillText("宏恩基督長老教會｜2027 一年讀經　一天一磚，一年成家", 90, 1232);
+  ctx.fillStyle = "rgba(110,60,40,.2)"; ctx.fillRect(90, 1150, 900, 2);
+  ctx.fillStyle = "#3A2117"; ctx.font = "700 36px "+enSerif; ctx.fillText("HOME BUILT ON THE WORD", 90, 1178);
+  ctx.fillStyle = "#8A6F5F"; ctx.font = "500 28px "+sans; ctx.fillText("宏恩基督長老教會｜2027 一年讀經　一天一磚，一年成家", 90, 1232);
   const url = cv.toDataURL("image/png");
   document.getElementById("cardImg").src = url;
   lastCard = {url, name: "宏恩讀經金句_" + key(d) + ".png"};
