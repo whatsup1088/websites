@@ -111,6 +111,11 @@ h2.sec{font-size:16px;margin:0 0 10px}
 .banner.login span{flex:1}
 .banner.login .lb{border:0;background:var(--indigo);color:#fff;border-radius:999px;padding:5px 14px;font-size:13px;flex:none}
 .banner.login .x{border:0;background:none;color:var(--gray);font-size:18px;line-height:1;padding:2px 4px;flex:none}
+.moved{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;justify-content:center;align-items:flex-start;padding:80px 24px}
+.moved .box{max-width:360px;text-align:center;background:#fff;border:1px solid var(--line);border-radius:16px;padding:24px 20px}
+.moved h3{margin:0 0 10px;font-size:18px;color:var(--deep)}
+.moved p{margin:0 0 16px;font-size:14px;line-height:1.8;color:var(--gray)}
+.moved button{border:0;background:none;color:var(--gray);font-size:13px;text-decoration:underline}
 .hidden{display:none!important}
 </style>
 </head>
@@ -726,6 +731,19 @@ function topWindow(){ try { if (FRAME && parent.location.href) return parent; } 
     if (u.searchParams.get("openExternalBrowser") === "1") return;
     u.searchParams.set("openExternalBrowser", "1");
     w.location.href = u.toString();
+    // LINE opens the phone's browser but leaves this window behind, and a web page can't close it.
+    // Say where the page went and how to close this one; window.close() is a harmless best try.
+    setTimeout(() => {
+      const m = document.createElement("div");
+      m.className = "moved";
+      m.innerHTML = '<div class="box"><h3>已經用手機瀏覽器開啟了 ✅</h3>' +
+        '<p>請到瀏覽器繼續使用，<br>登入和打卡紀錄都會留在那裡。</p>' +
+        '<p>這個 LINE 視窗可以直接關閉<br>（按畫面上方的 ✕）。</p>' +
+        '<button type="button">沒有開啟？留在 LINE 裡繼續使用</button></div>';
+      m.querySelector("button").onclick = () => m.remove();
+      document.body.appendChild(m);
+      try { w.close(); } catch(e) {}
+    }, 800);
   } catch(e) {}
 })();
 function renderLoginBanner(){
