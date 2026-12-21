@@ -715,6 +715,19 @@ function inAppBrowser(){
   return /\bLine\//i.test(ua) ? "line" : /FBAN|FBAV|FB_IAB|Instagram|Messenger|MicroMessenger/i.test(ua) ? "other" : "";
 }
 function topWindow(){ try { if (FRAME && parent.location.href) return parent; } catch(e) {} return window; }
+// LINE's in-app browser can't do Google sign-in, and it drops its storage (and the sign-in) when
+// LINE closes it, e.g. after sharing. So when opened inside LINE, reopen the page in the phone's
+// own browser; openExternalBrowser=1 is LINE's switch for that. If the URL already carries it and
+// we're still in LINE (LIFF ignores it), stay put rather than loop.
+(function leaveLineBrowser(){
+  if (IN_CLAUDE || inAppBrowser() !== "line") return;
+  try {
+    const w = topWindow(), u = new URL(w.location.href);
+    if (u.searchParams.get("openExternalBrowser") === "1") return;
+    u.searchParams.set("openExternalBrowser", "1");
+    w.location.href = u.toString();
+  } catch(e) {}
+})();
 function renderLoginBanner(){
   let hide = true;
   try { hide = !FIREBASE_CONFIG || !!gUser || !fb || localStorage.getItem(NOLOGIN) === "1"; } catch(e) { hide = !FIREBASE_CONFIG || !!gUser || !fb; }
