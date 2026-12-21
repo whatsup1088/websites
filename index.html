@@ -116,6 +116,8 @@ h2.sec{font-size:16px;margin:0 0 10px}
 .moved h3{margin:0 0 10px;font-size:18px;color:var(--deep)}
 .moved p{margin:0 0 16px;font-size:14px;line-height:1.8;color:var(--gray)}
 .moved button{border:0;background:none;color:var(--gray);font-size:13px;text-decoration:underline}
+.moved button[data-act="copy"]{background:var(--indigo);color:#fff;text-decoration:none;border-radius:999px;padding:8px 18px;font-size:14px}
+.moved [data-msg]{margin-top:10px;word-break:break-all}
 .hidden{display:none!important}
 </style>
 </head>
@@ -722,29 +724,45 @@ function inAppBrowser(){
 function topWindow(){ try { if (FRAME && parent.location.href) return parent; } catch(e) {} return window; }
 // LINE's in-app browser can't do Google sign-in, and it drops its storage (and the sign-in) when
 // LINE closes it, e.g. after sharing. So when opened inside LINE, reopen the page in the phone's
-// own browser; openExternalBrowser=1 is LINE's switch for that. If the URL already carries it and
-// we're still in LINE (LIFF ignores it), stay put rather than loop.
+// own browser; openExternalBrowser=1 is LINE's switch for that. The page is never used inside LINE:
+// the window left behind gets a note covering it.
 (function leaveLineBrowser(){
   if (IN_CLAUDE || inAppBrowser() !== "line") return;
+  let w, target, plain;
   try {
-    const w = topWindow(), u = new URL(w.location.href);
-    if (u.searchParams.get("openExternalBrowser") === "1") return;
-    u.searchParams.set("openExternalBrowser", "1");
-    w.location.href = u.toString();
-    // LINE opens the phone's browser but leaves this window behind, and a web page can't close it.
-    // Say where the page went and how to close this one; window.close() is a harmless best try.
-    setTimeout(() => {
-      const m = document.createElement("div");
-      m.className = "moved";
-      m.innerHTML = '<div class="box"><h3>已經用手機瀏覽器開啟了 ✅</h3>' +
+    w = topWindow();
+    const u = new URL(w.location.href);
+    u.searchParams.delete("openExternalBrowser"); plain = u.toString();
+    u.searchParams.set("openExternalBrowser", "1"); target = u.toString();
+  } catch(e) { return; }
+  // Loaded with the switch and still in LINE: LINE ignored it (e.g. LIFF). Redirecting again would
+  // loop, so explain how to open the page in the browser by hand.
+  const ignored = new URL(w.location.href).searchParams.get("openExternalBrowser") === "1";
+  if (!ignored) w.location.href = target;
+  // LINE opens the phone's browser but leaves this window behind, and a web page can't close it.
+  // Cover it with a note; window.close() is a harmless best try.
+  setTimeout(() => {
+    const m = document.createElement("div");
+    m.className = "moved";
+    m.innerHTML = ignored
+      ? '<div class="box"><h3>請用手機瀏覽器開啟</h3>' +
+        '<p>在 LINE 裡無法登入，<br>打卡紀錄也可能會不見。</p>' +
+        '<p>請點畫面右上角的「⋯」，<br>選擇「用瀏覽器開啟」。</p>' +
+        '<button type="button" data-act="copy">複製網址</button><div class="hint" data-msg></div></div>'
+      : '<div class="box"><h3>已經用手機瀏覽器開啟了 ✅</h3>' +
         '<p>請到瀏覽器繼續使用，<br>登入和打卡紀錄都會留在那裡。</p>' +
         '<p>這個 LINE 視窗可以直接關閉<br>（按畫面上方的 ✕）。</p>' +
-        '<button type="button">沒有開啟？留在 LINE 裡繼續使用</button></div>';
-      m.querySelector("button").onclick = () => m.remove();
-      document.body.appendChild(m);
-      try { w.close(); } catch(e) {}
-    }, 800);
-  } catch(e) {}
+        '<button type="button" data-act="retry">沒有開啟？再試一次</button></div>';
+    const btn = m.querySelector("button");
+    btn.onclick = async () => {
+      if (btn.dataset.act === "retry"){ w.location.href = target; return; }
+      const msg = m.querySelector("[data-msg]");
+      try { await navigator.clipboard.writeText(plain); msg.textContent = "已複製，請貼到 Safari 或 Chrome 的網址列。"; }
+      catch(e){ msg.textContent = plain; }
+    };
+    document.body.appendChild(m);
+    if (!ignored) { try { w.close(); } catch(e) {} }
+  }, ignored ? 0 : 800);
 })();
 function renderLoginBanner(){
   let hide = true;
