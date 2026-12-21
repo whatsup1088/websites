@@ -388,7 +388,7 @@ function renderHero(){
 // Brick of each week (0-based) in the house picture, as [x, y, w, h] in its 520×470 pixels.
 // Weeks run left to right from the bottom row up; rows alternate 6 full bricks / 5 offset bricks.
 const BRICKS = (() => {
-  const full = [[0,63],[63,120],[120,176],[176,233],[233,289],[289,346]];
+  const full = [[2,63],[63,120],[120,176],[176,233],[233,289],[289,344]];
   const off = [[29,92],[92,147],[147,204],[204,260],[260,319]];
   const rows = [[437,470],[405,436],[373,404],[342,373],[311,342],[280,311],[250,280],[219,250],[187,218]];
   const out = [];
@@ -416,6 +416,13 @@ async function drawHouseProgress(weeks){
       p[i+2] = p[i+2]*keep + (152+t)*(1-keep);
     }
     ctx.putImageData(id, b[0], b[1]);
+  });
+  // The red bricks' bevelled edges turn into light lines once greyed out, so outline each
+  // unfinished brick with a solid mortar line instead (a second pass, so no fill covers a line).
+  ctx.strokeStyle = "#9C8676"; ctx.lineWidth = 1.5;
+  BRICKS.forEach((b, w) => {
+    if ((weeks[w] || 0) >= WEEK_SIZE[w]) return;
+    ctx.strokeRect(b[0] + 0.75, b[1] + 0.75, b[2] - 1.5, b[3] - 1.5);
   });
   const done = weeks.filter((n, w) => n >= WEEK_SIZE[w]).length;
   cv.setAttribute("aria-label", "一磚一瓦的房子與十字架，已放上 " + done + " / 52 塊磚");
@@ -535,6 +542,24 @@ function verseInfo(){
   } else { ref = items.map(([b,c,v]) => B[b].n+" "+c+":"+v).join("；"); refEn = items.map(([b,c,v]) => B[b].en+" "+c+":"+v).join("; "); }
   return {text, ref, en, refEn};
 }
+// Google sign-in only works in the phone's own browser, and LINE's in-app browser keeps separate
+// storage, so a link tapped inside LINE would show the page signed out. openExternalBrowser=1 makes
+// LINE open the link in the phone's browser instead, where the user is signed in.
+function lineLandingUrl(){
+  if (!SHARE_URL || IN_CLAUDE) return SHARE_URL;
+  try { const u = new URL(SHARE_URL); u.searchParams.set("openExternalBrowser", "1"); return u.toString(); } catch(e) { return SHARE_URL; }
+}
+function isMobile(){
+  const ua = navigator.userAgent || "";
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+// line.me/R/share only works in LINE for iOS/Android; on a computer it lands on LINE's home page.
+// Computers use LINE's web share page instead, where the user signs in to LINE and picks a chat.
+function lineShareLink(text){
+  const url = lineLandingUrl();
+  if (!isMobile() && url) return "https://social-plugins.line.me/lineit/share?url=" + encodeURIComponent(url) + "&text=" + encodeURIComponent(text);
+  return "https://line.me/R/share?text=" + encodeURIComponent(text + (url ? "\n" + url : ""));
+}
 let cardTimer = null;
 function renderVerse(){
   const panel = document.getElementById("versePanel");
@@ -543,7 +568,7 @@ function renderVerse(){
   panel.classList.remove("hidden");
   document.getElementById("verseRef").textContent = state.lang==="en" ? info.refEn : state.lang==="both" ? info.ref+"｜"+info.refEn : info.ref;
   const shareText = shareTextOf(info);
-  document.getElementById("lineBtn").href = "https://line.me/R/share?text=" + encodeURIComponent(shareText + (SHARE_URL ? "\n"+SHARE_URL : ""));
+  document.getElementById("lineBtn").href = lineShareLink(shareText);
   const fb = document.getElementById("fbBtn");
   if (SHARE_URL){ fb.classList.remove("hidden"); fb.href = "https://www.facebook.com/sharer/sharer.php?u=" + encodeURIComponent(SHARE_URL) + "&hashtag=" + encodeURIComponent("#宏恩讀經365"); }
   else { fb.href = "https://www.facebook.com/"; }
